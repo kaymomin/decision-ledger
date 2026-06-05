@@ -1,0 +1,46 @@
+# HQ package manifest (Package Spec v2 style)
+# https://docs.getindigo.ai/hq/products/hq-packages/spec-v2/
+package:
+  id: decision-ledger
+  name: Decision Ledger
+  version: "1.0.0"
+  description: >
+    Git-backed system of record for WHY your team and AI workers decided things.
+    git blame for decisions, with a /why time machine. Append-and-supersede, never rewrite.
+  author: kaymomin
+  repository: https://github.com/kaymomin/decision-ledger
+  tags: [knowledge, governance, process, decisions, adr]
+
+# What this package installs into an HQ.
+provides:
+  workers:
+    - workers/decision-keeper/
+  commands:
+    - commands/decision.md
+    - commands/why.md
+    - commands/supersede.md
+  knowledge:
+    - id: decisions
+      path: knowledge/decisions/
+      as_git_repo: true          # install as an independent, symlinked git repo
+      seed: true                 # seed with _template.md + 0001 example
+  scripts:
+    - scripts/ledger.sh
+
+# Post-install wiring (also documented in INSTALL.md).
+hooks:
+  post_install: |
+    # 1. Make the knowledge base its own git repo (the ledger lives in its history).
+    REPO="repos/private/knowledge-decisions"
+    mkdir -p "$REPO" && cp -r knowledge/decisions/* "$REPO"/ 2>/dev/null || true
+    ( cd "$REPO" && git init -q && git add . && git commit -q -m "init decision ledger" )
+    # 2. Symlink it into HQ per the knowledge-base pattern.
+    rm -rf knowledge/decisions && ln -s "../$REPO" knowledge/decisions
+    # 3. Make the time-machine script executable.
+    chmod +x scripts/ledger.sh
+    # 4. Register for sync + reindex search.
+    echo "  - knowledge/decisions" >> modules/modules.yaml || true
+    echo "Run /search-reindex to index the ledger."
+
+requires:
+  hq_core: ">=1.0"

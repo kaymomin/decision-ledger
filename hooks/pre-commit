@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Decision Ledger pre-commit hook — enforces the one rule that makes the ledger trustworthy:
+#   APPEND-AND-SUPERSEDE, NEVER REWRITE.
+#
+# It blocks a commit that changes the "## Decision" or "## Rationale (why)" body of a record
+# whose committed status is `accepted` — UNLESS that same commit is flipping the record to
+# `superseded` (the legitimate supersede path). Frontmatter fixes and edits to not-yet-accepted
+# records are always allowed.
+#
+# Installed automatically by install.sh into <ledger-repo>/.git/hooks/pre-commit.
+# Escape hatch for genuine fixes: `git commit --no-verify`.
+
+set -euo pipefail
+
+section() { # section <heading>  reads stdin
+  awk -v h="$1" 'BEGIN{f=0} /^## /{ if(f)exit; if($0 ~ "^## "h){f=1; next} } f{print}'
+}
+fm_val() { awk -v k="$1" '/^---[[:space:]]*$/{n++;next} n==1{l=$0; if(l ~ "^"k":"){sub("^"k":[[:space:]]*","",l); gsub(/^"|"$/,"",l); print l; exit}}'; }
+
+violations=0
+# Only consider staged, modified decision records that already exist in HEAD.
+while IFS= read -r path; do
+  case "$path" in
+    [0-9][0-9][0-9][0-9]-*.md) ;;
+    *) continue;;
+  esac
+  git cat-file -e "HEAD:$path" 2>/dev/null || continue   # new file → fine
+
+  head_status=$(git show "HEAD:$path" | fm_val status)
+  [ "$head_status" = "accepted" ] || continue            # only protect accepted records
+
+  new_status=$(git show ":$path" | fm_val status)
+  [ "$new_status" = "superseded" ] && continue           # legit supersede → allow
+
+  for sec in "Decision" "Rationale"; do
+    old_body=$(git show "HEAD:$path" | section "$sec")
+    new_body=$(git show ":$path"     | section "$sec")
+    if [ "$old_body" != "$new_body" ]; then
+      printf '\033[31m✗ append-only violation:\033[0m %s — "## %s" of an accepted decision was changed.\n' "$path" "$sec" >&2
+      violations=1
+    fi
+  done
+done < <(git diff --cached --name-only --diff-filter=M)
+
+if [ "$violations" -ne 0 ]; then
+  cat >&2 <<'MSG'
+
+The Decision Ledger is append-only. To change what was decided, supersede it:
+    ./scripts/ledger.sh supersede <id> "<new decision>" --why "..."
+That preserves the original reasoning and records how your thinking changed.
+(If this is a genuine typo/format fix, re-run with: git commit --no-verify)
+MSG
+  exit 1
+fi
+exit 0

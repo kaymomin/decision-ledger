@@ -1,0 +1,12 @@
+# OS / editor cruft
+.DS_Store
+*.swp
+*~
+
+# scratch + backups
+*.bak
+*.tmp
+*_dbg*
+
+# the ledger's own working repo is created on install, not committed here
+repos/

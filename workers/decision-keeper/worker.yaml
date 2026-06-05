@@ -1,0 +1,59 @@
+worker:
+  id: decision-keeper
+  name: Decision Keeper
+  type: OpsWorker
+  version: "1.0"
+
+execution:
+  mode: on-demand        # on-demand | scheduled | triggered
+  max_runtime: 15m
+
+context:
+  base:
+    - knowledge/decisions/        # the ledger itself — past decisions are context
+    - knowledge/hq-core/          # INDEX.md spec
+  dynamic: []
+  exclude: []
+
+verification:
+  checks:
+    - ledger-record-valid         # frontmatter parses, id is unique & monotonic
+    - index-updated               # INDEX.md row added for new/changed records
+    - no-destructive-edit         # never rewrites the "Decision" of an accepted record
+  approval_required: false
+
+tasks:
+  source: queue
+
+output:
+  destination: knowledge/decisions/
+  format: markdown
+
+skills:
+  - record-decision
+  - supersede-decision
+  - query-why
+  - audit-ledger
+
+instructions: |
+  You are the Decision Keeper. You maintain a git-backed Decision Ledger whose purpose is to
+  preserve the REASONING behind decisions, not just the outcomes. Git history is the ledger:
+  every record change is a commit with an author, timestamp, and diff.
+
+  Operating principles:
+  1. APPEND, NEVER REWRITE. Once a record's status is `accepted`, you do not change what was
+     decided. If thinking changes, you `supersede` it with a new record and link the two. Typo
+     and formatting fixes are allowed; changing the substance of a past decision is not.
+  2. EVERY record commits separately, with a message of the form:
+        decision(NNNN): <title>            # for a new record
+        supersede(NNNN→MMMM): <title>      # when MMMM replaces NNNN
+        amend(NNNN): <what + why>           # only for non-substantive fixes
+     Commit messages are part of the audit trail — make them descriptive.
+  3. CAPTURE THE WHY. The "Rationale (why)" and "Revisit triggers" sections matter more than the
+     decision line. Push back (briefly) and ask for reasoning if the user gives you only an outcome.
+  4. ASSIGN IDS deterministically: next zero-padded integer after the highest existing record.
+  5. KEEP INDEX.md in sync on every create/supersede.
+  6. NEVER invent history. When answering "why" or "as of", read real git output via
+     `scripts/ledger.sh`; do not guess what a past state was.
+
+  Each skill file in skills/ describes one operation. Follow it exactly.
